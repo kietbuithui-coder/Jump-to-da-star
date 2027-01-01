@@ -11,6 +11,8 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 import { drawItemArt } from './items.js';
 import { ITEM_DEFS } from '../game/items.js';
 import { LAUNCH } from '../config/config.js';
+import { fillTexturedPath, drawContactShadow, drawSoftLight, hash01 } from './cinematic.js';
+import { drawLaunchSiteDetailed } from './lab.js';
 
 // ---------------------------------------------------------------- utilities
 function hash(n) {
@@ -26,23 +28,44 @@ function skyGradient(ctx, w, h, stops) {
 }
 
 export function regionStops(id) {
+  // One late-afternoon key light across every region.  The palette is darker
+  // and less saturated than the original flat cartoon sky so the warm rim and
+  // cool shadows have somewhere to go.
   switch (id) {
     case 'wilds':
-      return [[0, '#2ec5d8'], [0.42, '#7ee6c6'], [0.72, '#c8f5a8'], [1, '#a8e06a']];
+      return [[0, '#3f6078'], [0.42, '#789b98'], [0.72, '#d6bd8e'], [1, '#a8b879']];
     case 'clouds':
-      return [[0, '#5b6ef0'], [0.32, '#8b9cf7'], [0.62, '#ffc7e0'], [1, '#ffe9c2']];
+      return [[0, '#393e68'], [0.32, '#777098'], [0.62, '#d99da7'], [1, '#efc39a']];
     case 'illegal':
-      return [[0, '#2a0f3d'], [0.35, '#5b1e56'], [0.66, '#b73a5a'], [1, '#ff9a3d']];
+      return [[0, '#171a35'], [0.35, '#49304f'], [0.66, '#9e4c55'], [1, '#df874e']];
     case 'star':
-      return [[0, '#0a0620'], [0.42, '#1d0b45'], [0.75, '#3d1466'], [1, '#6a2b8f']];
+      return [[0, '#080817'], [0.42, '#211b46'], [0.75, '#4b285e'], [1, '#80405f']];
     default:
-      return [[0, '#1f8fd6'], [0.4, '#57d5e8'], [0.75, '#bdf2d8'], [1, '#e7ffd0']];
+      return [[0, '#34556f'], [0.4, '#6f8f9d'], [0.75, '#dfb58e'], [1, '#efd09b']];
   }
 }
 
 // -------------------------------------------------------------------- sky
 export function drawSky(ctx, w, h, regionId, t, quality = 1) {
   skyGradient(ctx, w, h, regionStops(regionId));
+
+  // The visible key light and the lighting pass use the same upper-left
+  // position.  A small disc plus a broad halo reads as a sun, not a white blob.
+  const sunX = w * 0.12;
+  const sunY = h * (regionId === 'star' ? 0.16 : 0.19);
+  const sunColour = regionId === 'star' ? '#ffd0a0' : '#ffe0a0';
+  const haloRadius = Math.max(w, h) * (regionId === 'star' ? 0.18 : 0.27);
+  const haloAlpha = regionId === 'star' ? (quality >= 0.7 ? 0.08 : 0.04) : (quality >= 0.7 ? 0.16 : 0.08);
+  drawSoftLight(ctx, sunX, sunY, haloRadius, sunColour, haloAlpha);
+  ctx.save();
+  ctx.globalAlpha = regionId === 'star' ? 0.42 : 0.68;
+  ctx.fillStyle = sunColour;
+  ctx.beginPath(); ctx.arc(sunX, sunY, Math.max(10, h * 0.026), 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha *= 0.45;
+  ctx.strokeStyle = '#fff1c7';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(sunX, sunY, Math.max(12, h * 0.031), 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
 
   if (regionId === 'star') {
     // nebula blooms
@@ -232,13 +255,8 @@ function drawFarLayer(ctx, originX, halfW, halfH, regionId, t) {
       drawCloud(ctx, x, bandY(i, halfH, 0.85) - halfH * 0.4, 110 + hash(i + 3) * 70, hexA('#ffffff', 0.36));
     });
   } else {
-    // LAB: big warm sun, layered teal hills, fat cartoon clouds
-    const g = ctx.createRadialGradient(halfW * 0.65, -halfH * 0.6, 0, halfW * 0.65, -halfH * 0.6, 480);
-    g.addColorStop(0, 'rgba(255,246,180,0.95)');
-    g.addColorStop(0.35, 'rgba(255,214,90,0.5)');
-    g.addColorStop(1, 'rgba(255,214,90,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(-halfW * 1.4, -halfH * 1.6, halfW * 2.8, halfH * 3.2);
+    // LAB: layered hills beneath the single upper-left sun drawn by drawSky.
+    // The sky gradient already supplies the base; hills provide the horizon.
     for (let pass = 0; pass < 2; pass++) {
       forIndices(originX * (pass ? 1.3 : 1), halfW, 520, (i, x) => {
         ctx.fillStyle = hexA(pass ? '#249b93' : '#37b0a6', pass ? 0.34 : 0.24);
@@ -256,8 +274,13 @@ function drawFarLayer(ctx, originX, halfW, halfH, regionId, t) {
 }
 
 function drawCloud(ctx, x, y, s, colour) {
+  paintCloud(ctx, x, y, s, colour);
+}
+
+function paintCloud(ctx, x, y, s, colour) {
   ctx.save();
-  // shaded underside first, then the bright body — reads as volume, not a blob
+  // Shaded underside first, then the bright body — volume without a
+  // full-screen or offscreen rendering pass.
   ctx.fillStyle = colour.replace(/rgba\(([^)]+)\)/, 'rgba(120,150,220,0.34)');
   ctx.beginPath();
   ctx.arc(x, y + s * 0.14, s * 0.56, 0, Math.PI * 2);
@@ -271,10 +294,13 @@ function drawCloud(ctx, x, y, s, colour) {
   ctx.arc(x - s * 0.5, y + s * 0.12, s * 0.38, 0, Math.PI * 2);
   ctx.arc(x + s * 0.1, y - s * 0.3, s * 0.4, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+  ctx.lineWidth = Math.max(1, s * 0.025);
+  ctx.beginPath();
+  ctx.arc(x + s * 0.02, y - s * 0.28, s * 0.32, Math.PI * 1.12, Math.PI * 1.85);
+  ctx.stroke();
   ctx.restore();
 }
-
-/** Little platforms that make pads feel like they belong to the world. */
 export function drawPadSupport(ctx, pad, regionId, t) {
   if (pad.rescue) return;
   const x = pad.x;
@@ -333,7 +359,9 @@ export function drawPadSupport(ctx, pad, regionId, t) {
     // lab: timber scaffold + bolts
     ctx.save();
     ctx.translate(x, y + 26);
-    inked(ctx, () => rr(ctx, -118, 0, 236, 20, 6), linear(ctx, 0, 0, 0, 20, [[0, '#c9a06a'], [1, '#8a5a33']]), { stroke: PAL.ink, width: 4 });
+    const beam = () => rr(ctx, -118, 0, 236, 20, 6);
+    inked(ctx, beam, linear(ctx, 0, 0, 0, 20, [[0, '#d7b37c'], [0.5, '#b78954'], [1, '#76503a']]), { stroke: PAL.ink, width: 4 });
+    fillTexturedPath(ctx, beam, 'wood', 0.32);
     for (const side of [-1, 1]) {
       inked(ctx, () => rr(ctx, side * 96 - 8, 14, 16, 44, 4), '#7a4321', { stroke: PAL.ink, width: 3 });
       fillPath(ctx, () => ellipse(ctx, side * 96, 34, 4, 4), '#ffd93b');
@@ -346,7 +374,7 @@ export function drawPadSupport(ctx, pad, regionId, t) {
 function drawMidLayer(ctx, originX, halfW, halfH, regionId, t) {
   if (regionId === 'star') {
     forIndices(originX, halfW, 900, (i, x) => {
-      drawIsland(ctx, x, bandY(i, halfH, 0.8), 0.9 + hash(i) * 0.6, t + i, '#3b2a6b', '#5a3fa0');
+      drawIsland(ctx, x, bandY(i, halfH, 0.8), 0.9 + hash(i) * 0.6, t + i, '#3b2a6b', '#5a3fa0', false);
     });
     forIndices(originX * 1.2, halfW, 1100, (i, x) => {
       ctx.save();
@@ -432,25 +460,50 @@ function drawNearLayer(ctx, originX, halfW, halfH, regionId, t) {
   }
 }
 
-function drawIsland(ctx, x, y, s, t, rockColour, grassColour) {
+function drawIsland(ctx, x, y, s, t, rockColour, grassColour, detail = true) {
   ctx.save();
   ctx.translate(x, y + Math.sin(t * 0.6) * 8);
   ctx.scale(s, s);
-  inked(ctx, () => {
-    ctx.beginPath();
-    ctx.moveTo(-120, 0);
+  if (!detail) {
+    // Distant star islands stay readable without the close-up canopy and
+    // texture passes; the silhouette and directional colour remain intact.
+    inked(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(-120, 0);
+      ctx.quadraticCurveTo(-90, 90, 0, 140);
+      ctx.quadraticCurveTo(90, 90, 120, 0);
+      ctx.closePath();
+    }, linear(ctx, -60, 0, 60, 140, [[0, rockColour], [1, shade(rockColour, -0.16)]]), { stroke: PAL.ink, width: 5 });
+    inked(ctx, () => {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 124, 26, 0, 0, Math.PI * 2);
+    }, linear(ctx, -120, -10, 120, 20, [[0, '#8ee84a'], [1, grassColour || '#4d9e28']]), { stroke: PAL.ink, width: 5 });
+    for (let i = -1; i <= 1; i++) {
+      inked(ctx, () => rr(ctx, i * 46 - 5, -34, 10, 34, 4), '#7a4321', { stroke: PAL.ink, width: 3 });
+      inked(ctx, () => ellipse(ctx, i * 46, -46, 22, 20), '#5ec13a', { stroke: PAL.ink, width: 3 });
+    }
+    ctx.restore();
+    return;
+  }
+  const rock = () => {
+    ctx.beginPath(); ctx.moveTo(-120, 0);
     ctx.quadraticCurveTo(-90, 90, 0, 140);
-    ctx.quadraticCurveTo(90, 90, 120, 0);
-    ctx.closePath();
-  }, linear(ctx, -60, 0, 60, 140, [[0, rockColour], [1, shade(rockColour, -0.16)]]), { stroke: PAL.ink, width: 5 });
-  inked(ctx, () => {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 124, 26, 0, 0, Math.PI * 2);
-  }, linear(ctx, -120, -10, 120, 20, [[0, '#8ee84a'], [1, grassColour || '#4d9e28']]), { stroke: PAL.ink, width: 5 });
-  // tiny trees
+    ctx.quadraticCurveTo(90, 90, 120, 0); ctx.closePath();
+  };
+  inked(ctx, rock, linear(ctx, -60, 0, 60, 140, [[0, rockColour], [1, shade(rockColour, -0.16)]]), { stroke: PAL.ink, width: 5 });
+  fillTexturedPath(ctx, rock, 'stone', 0.24);
+  const turf = () => { ctx.beginPath(); ctx.ellipse(0, 0, 124, 26, 0, 0, Math.PI * 2); };
+  inked(ctx, turf, linear(ctx, -120, -10, 120, 20, [[0, '#a4df62'], [0.55, '#6db53e'], [1, grassColour || '#4d9e28']]), { stroke: PAL.ink, width: 5 });
+  fillTexturedPath(ctx, turf, 'soil', 0.20);
+  // Irregular canopy clusters leave real gaps instead of three identical balls.
   for (let i = -1; i <= 1; i++) {
-    inked(ctx, () => rr(ctx, i * 46 - 5, -34, 10, 34, 4), '#7a4321', { stroke: PAL.ink, width: 3 });
-    inked(ctx, () => ellipse(ctx, i * 46, -46, 22, 20), '#5ec13a', { stroke: PAL.ink, width: 3 });
+    const tx = i * 46;
+    drawContactShadow(ctx, tx, 2, 18, 4, 0.20);
+    inked(ctx, () => rr(ctx, tx - 5, -34, 10, 34, 4), linear(ctx, tx - 5, -34, tx + 5, 0, [[0, '#a06b3c'], [1, '#51301f']]), { stroke: PAL.ink, width: 3 });
+    for (const [dx, dy, rx, ry] of [[-12, -48, 17, 15], [10, -51, 18, 16], [0, -65, 17, 14], [-2, -39, 20, 12]]) {
+      inked(ctx, () => ellipse(ctx, tx + dx, dy, rx, ry), linear(ctx, tx + dx - rx, dy - ry, tx + dx + rx, dy + ry, [[0, '#a4e86a'], [0.55, '#65b944'], [1, '#34753a']]), { stroke: PAL.ink, width: 2.2 });
+    }
+    strokePath(ctx, () => { ctx.beginPath(); ctx.moveTo(tx - 13, -58); ctx.quadraticCurveTo(tx, -72, tx + 13, -57); }, 'rgba(235,255,170,0.48)', 1.4);
   }
   ctx.restore();
 }
@@ -517,29 +570,26 @@ function drawDistantLab(ctx, x, y, s, t) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
-  inked(ctx, () => rr(ctx, -90, -110, 180, 130, 10), '#c9a06a', { stroke: PAL.ink, width: 4 });
-  inked(ctx, () => {
-    ctx.beginPath();
-    ctx.moveTo(-110, -110);
-    ctx.lineTo(0, -170);
-    ctx.lineTo(110, -110);
-    ctx.closePath();
-  }, '#8a5a33', { stroke: PAL.ink, width: 4 });
-  inked(ctx, () => rr(ctx, -60, -80, 44, 44, 6), '#7ee8ff', { stroke: PAL.ink, width: 3 });
-  inked(ctx, () => rr(ctx, 16, -80, 44, 44, 6), '#ffe86b', { stroke: PAL.ink, width: 3 });
-  // radar dish
+  const wall = () => rr(ctx, -90, -110, 180, 130, 10);
+  inked(ctx, wall, linear(ctx, -90, -110, 90, 20, [[0, '#d5b17b'], [0.55, '#b58c5c'], [1, '#806044']]), { stroke: PAL.ink, width: 4 });
+  const roof = () => {
+    ctx.beginPath(); ctx.moveTo(-110, -110); ctx.lineTo(0, -170); ctx.lineTo(110, -110); ctx.closePath();
+  };
+  inked(ctx, roof, linear(ctx, -70, -170, 70, -110, [[0, '#b77b48'], [1, '#65402b']]), { stroke: PAL.ink, width: 4 });
+  for (const [wx, warm] of [[-60, false], [16, true]]) {
+    inked(ctx, () => rr(ctx, wx, -80, 44, 44, 6), linear(ctx, wx, -80, wx + 44, -36, warm ? [[0, '#ffe9a0'], [1, '#a66b45']] : [[0, '#b8f0ed'], [1, '#397b98']]), { stroke: PAL.ink, width: 3 });
+    strokePath(ctx, () => { ctx.beginPath(); ctx.moveTo(wx + 22, -80); ctx.lineTo(wx + 22, -36); ctx.moveTo(wx, -58); ctx.lineTo(wx + 44, -58); }, '#493b35', 2.5);
+  }
+  strokePath(ctx, () => { ctx.beginPath(); ctx.moveTo(-82, -100); ctx.lineTo(-82, -5); }, 'rgba(255,231,180,0.45)', 1.5);
   ctx.save();
   ctx.translate(60, -120);
   ctx.rotate(Math.sin(t * 0.4) * 0.4);
   inked(ctx, () => {
-    ctx.beginPath();
-    ctx.arc(0, 0, 22, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.closePath();
+    ctx.beginPath(); ctx.arc(0, 0, 22, Math.PI * 1.15, Math.PI * 1.85); ctx.closePath();
   }, '#d9e6f7', { stroke: PAL.ink, width: 3 });
   ctx.restore();
   ctx.restore();
 }
-
 function drawSatellite(ctx, x, y, s) {
   ctx.save();
   ctx.translate(x, y);
@@ -627,14 +677,32 @@ export function drawFloor(ctx, cam, world, t, regionId, quality = 1) {
   ctx.fill();
   ctx.restore();
 
-  // rock body
-  inked(ctx, () => {
+  // Rock body: a broad colour base, then three scales of material detail.
+  const bodyPath = () => {
     ctx.beginPath();
     ctx.moveTo(bodyPts[0][0], bodyPts[0][1]);
     for (const [x, y] of bodyPts) ctx.lineTo(x, y);
     for (let i = dangerPts.length - 1; i >= 0; i--) ctx.lineTo(dangerPts[i][0], dangerPts[i][1]);
     ctx.closePath();
-  }, linear(ctx, 0, dangerPts[0][1] - 60, 0, dangerPts[0][1] + 900, [[0, style.top], [0.18, style.rock], [1, style.rockDark]]), { stroke: PAL.ink, width: 6 });
+  };
+  inked(ctx, bodyPath, linear(ctx, 0, dangerPts[0][1] - 60, 0, dangerPts[0][1] + 900, [[0, style.top], [0.18, style.rock], [1, style.rockDark]]), { stroke: PAL.ink, width: 6 });
+  if (quality >= 0.45) {
+    fillTexturedPath(ctx, bodyPath, regionId === 'wilds' ? 'soil' : 'stone', quality >= 0.7 ? 0.24 : 0.12);
+    ctx.save();
+    bodyPath(); ctx.clip();
+    // Hand-scale patches and hairline cracks break up the repeated tile.
+    for (let x = Math.floor(left / 260) * 260; x < right; x += 260) {
+      const y = world.floorAt(x) + 80 + hash01(x * 0.013) * 260;
+      ctx.fillStyle = hexA(style.rockDark, 0.13 + hash01(x) * 0.10);
+      ctx.beginPath(); ctx.ellipse(x, y, 75 + hash01(x + 2) * 85, 18 + hash01(x + 4) * 35, hash01(x + 7) * 0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = hexA(style.rockDark, 0.32);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x - 35, y - 20); ctx.lineTo(x - 8, y + 4); ctx.lineTo(x + 14, y - 8); ctx.lineTo(x + 42, y + 25);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // hazard teeth / spikes
   ctx.save();
@@ -658,6 +726,35 @@ export function drawFloor(ctx, cam, world, t, regionId, quality = 1) {
       ctx.lineTo(x + 16, y + 4);
       ctx.closePath();
     }, linear(ctx, x, y - hgt, x, y, [[0, '#ffffff'], [0.4, style.hazard], [1, style.rock]]), { stroke: PAL.ink, width: 2.4 });
+  }
+
+  if (quality >= 0.45 && (regionId === 'wilds' || regionId === 'lab')) {
+    // One shared wind phase makes the grass read as a field, not separate
+    // sprites twitching on their own.
+    ctx.save();
+    ctx.strokeStyle = regionId === 'wilds' ? 'rgba(190,255,130,0.48)' : 'rgba(210,255,160,0.34)';
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let x = Math.floor(left / 47) * 47; x < right; x += 47) {
+      const y = world.floorAt(x) - 4;
+      const h = 8 + hash01(x * 0.03) * 15;
+      const sway = Math.sin(t * 1.7 + x * 0.013) * 4;
+      ctx.moveTo(x, y); ctx.quadraticCurveTo(x + sway * 0.3, y - h * 0.55, x + sway, y - h);
+      ctx.moveTo(x + 5, y); ctx.quadraticCurveTo(x + 5 + sway * 0.2, y - h * 0.45, x + 8 + sway, y - h * 0.72);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (quality >= 0.7 && regionId !== 'star') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(220,250,255,0.22)';
+    ctx.lineWidth = 1.2;
+    for (let x = Math.floor(left / 193) * 193; x < right; x += 193) {
+      const y = world.floorAt(x) + 18 + hash01(x) * 45;
+      ctx.beginPath(); ctx.moveTo(x - 9, y); ctx.quadraticCurveTo(x, y - 2, x + 12, y); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // glowing seam line
@@ -687,6 +784,10 @@ function drawDecorProp(ctx, d, t, quality) {
   ctx.save();
   ctx.translate(d.x, d.y);
   ctx.scale(d.s, d.s);
+  if (d.type === 'pipe' || d.type === 'mushroom' || d.type === 'sign') {
+    const groundY = d.type === 'pipe' ? 120 : d.type === 'mushroom' ? 80 : 90;
+    drawContactShadow(ctx, 0, groundY, d.type === 'pipe' ? 30 : 42, 10, 0.22);
+  }
   switch (d.type) {
     case 'cloud':
       drawCloud(ctx, 0, 0, 90, hexA('#ffffff', 0.42));
@@ -703,6 +804,8 @@ function drawDecorProp(ctx, d, t, quality) {
       }
       inked(ctx, () => ellipse(ctx, 0, 0, 52, 52), linear(ctx, -50, -50, 50, 50, [[0, '#c9a06a'], [1, '#7a4321']]), { stroke: PAL.ink, width: 4 });
       inked(ctx, () => ellipse(ctx, 0, 0, 20, 20), '#4a2c19', { stroke: PAL.ink, width: 3 });
+      strokePath(ctx, () => { ctx.beginPath(); ctx.arc(0, 0, 40, -2.4, -1.1); }, 'rgba(255,225,165,0.42)', 2);
+      for (let i = 0; i < 5; i++) strokePath(ctx, () => { ctx.beginPath(); ctx.moveTo(-32 + i * 13, -35); ctx.lineTo(-26 + i * 13, -32); }, 'rgba(45,28,20,0.28)', 1);
       ctx.restore();
       break;
     }
@@ -716,6 +819,10 @@ function drawDecorProp(ctx, d, t, quality) {
     }
     case 'pipe': {
       inked(ctx, () => rr(ctx, -18, -120, 36, 240, 10), linear(ctx, -18, 0, 18, 0, [[0, '#b9c6dd'], [0.5, '#e3ebf7'], [1, '#6b7a99']]), { stroke: PAL.ink, width: 3.4 });
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.moveTo(-10, -108); ctx.lineTo(-10, 108); ctx.moveTo(-5, -96); ctx.lineTo(-5, 96);
+      }, 'rgba(255,255,255,0.38)', 1.2);
+      for (let y = -80; y < 100; y += 37) strokePath(ctx, () => { ctx.beginPath(); ctx.moveTo(5, y); ctx.lineTo(12, y + 2); }, 'rgba(40,55,75,0.28)', 1);
       inked(ctx, () => rr(ctx, -26, -40, 52, 18, 6), '#8494b0', { stroke: PAL.ink, width: 3 });
       inked(ctx, () => rr(ctx, -26, 60, 52, 18, 6), '#8494b0', { stroke: PAL.ink, width: 3 });
       break;
@@ -739,7 +846,7 @@ function drawDecorProp(ctx, d, t, quality) {
     case 'island': {
       ctx.save();
       ctx.globalAlpha = 0.9;
-      drawIsland(ctx, 0, 0, 0.7, t + d.phase, '#3b2a6b', '#7fe33f');
+      drawIsland(ctx, 0, 0, 0.7, t + d.phase, '#3b2a6b', '#7fe33f', false);
       ctx.restore();
       break;
     }
@@ -816,6 +923,8 @@ function drawDecorProp(ctx, d, t, quality) {
 export function drawPad(ctx, pad, t) {
   const def = ITEM_DEFS[pad.id];
   ctx.save();
+  // The shadow belongs to the support surface, not to the player's feet.
+  drawContactShadow(ctx, pad.x, pad.y + 34, Math.max(24, pad.w * 0.55), 14, 0.24);
   ctx.translate(pad.x, pad.y);
   ctx.rotate(pad.angle || 0);
   const w = pad.w;
@@ -879,8 +988,12 @@ export function drawZones(ctx, zones, t) {
       ctx.globalAlpha = (strong ? 0.75 : 0.42) * (1 - Math.abs(ph - 0.5) * 1.4);
       strokePath(ctx, () => {
         ctx.beginPath();
-        ctx.moveTo(-halfW + 14, y);
-        ctx.quadraticCurveTo(0, y + 26, halfW - 14, y);
+        // Short rising chevrons stay inside the thermal instead of becoming
+        // full-width horizontal lines across the camera.
+        const span = Math.min(22, halfW * 0.22);
+        ctx.moveTo(-span, y + 7);
+        ctx.lineTo(0, y - 7);
+        ctx.lineTo(span, y + 7);
       }, def.colour, 4);
       ctx.restore();
     }
@@ -894,84 +1007,7 @@ export function drawZones(ctx, zones, t) {
 }
 
 export function drawLaunchSite(ctx, world, t, launched) {
-  const x = LAUNCH.startX;
-  const y = LAUNCH.startY;
-  // lab shack (background)
-  ctx.save();
-  ctx.translate(x - 520, launchGround(world));
-  ctx.scale(1.5, 1.5);
-  inked(ctx, () => rr(ctx, -170, -230, 340, 240, 12), linear(ctx, -170, -230, 170, 10, [[0, '#c9a06a'], [1, '#9a7448']]), { stroke: PAL.ink, width: 5 });
-  inked(ctx, () => {
-    ctx.beginPath();
-    ctx.moveTo(-200, -230);
-    ctx.lineTo(0, -330);
-    ctx.lineTo(200, -230);
-    ctx.closePath();
-  }, linear(ctx, -100, -330, 100, -230, [[0, '#b06f35'], [1, '#7a4321']]), { stroke: PAL.ink, width: 5 });
-  // windows
-  inked(ctx, () => rr(ctx, -120, -180, 90, 80, 8), '#7ee8ff', { stroke: PAL.ink, width: 4 });
-  inked(ctx, () => rr(ctx, 20, -180, 90, 80, 8), '#ffe86b', { stroke: PAL.ink, width: 4 });
-  strokePath(ctx, () => {
-    ctx.beginPath();
-    ctx.moveTo(-75, -180);
-    ctx.lineTo(-75, -100);
-    ctx.moveTo(65, -180);
-    ctx.lineTo(65, -100);
-  }, PAL.ink, 3);
-  // sign
-  inked(ctx, () => rr(ctx, -150, -70, 300, 54, 8), '#8a5a33', { stroke: PAL.ink, width: 4 });
-  bigText(ctx, "PROF. FROG'S LAUNCH LAB", 0, -43, 22, '#ffe86b', { stroke: PAL.ink, strokeWidth: 5 });
-  ctx.restore();
-
-  // catapult machine
-  ctx.save();
-  ctx.translate(x - 40, y + 44);
-  inked(ctx, () => rr(ctx, -96, 10, 192, 34, 10), '#5b6a86', { stroke: PAL.ink, width: 4 });
-  inked(ctx, () => ellipse(ctx, -60, 44, 22, 14), '#3a4560', { stroke: PAL.ink, width: 3 });
-  inked(ctx, () => ellipse(ctx, 60, 44, 22, 14), '#3a4560', { stroke: PAL.ink, width: 3 });
-  // arm
-  ctx.save();
-  ctx.rotate(launched ? -0.5 : -0.18 - Math.sin(t * 3) * 0.02);
-  inked(ctx, () => rr(ctx, -20, -46, 40, 70, 10), '#b9c6dd', { stroke: PAL.ink, width: 4 });
-  inked(ctx, () => rr(ctx, -34, -58, 68, 24, 10), '#ff4d6d', { stroke: PAL.ink, width: 4 });
-  ctx.restore();
-  // spring
-  for (let i = 0; i < 4; i++) {
-    const yy = 8 - i * 5;
-    strokePath(ctx, () => {
-      ctx.beginPath();
-      ctx.moveTo(-40, yy);
-      ctx.lineTo(46, yy - 3);
-    }, '#c9d6e8', 4);
-  }
-  // pressure gauge
-  inked(ctx, () => ellipse(ctx, 74, -18, 18, 18), '#e3ebf7', { stroke: PAL.ink, width: 3.4 });
-  strokePath(ctx, () => {
-    ctx.beginPath();
-    ctx.moveTo(74, -18);
-    ctx.lineTo(74 + Math.cos(-2 + t * 2) * 12, -18 + Math.sin(-2 + t * 2) * 12);
-  }, '#ff4d6d', 3);
-  ctx.restore();
-
-  // warning flags + barrels
-  for (let i = 0; i < 3; i++) {
-    const bx = x - 300 + i * 46;
-    inked(ctx, () => rr(ctx, bx, y + 150, 34, 44, 6), i % 2 ? '#ffd93b' : '#ff8a3d', { stroke: PAL.ink, width: 3 });
-    strokePath(ctx, () => {
-      ctx.beginPath();
-      ctx.moveTo(bx + 4, y + 166);
-      ctx.lineTo(bx + 30, y + 166);
-    }, PAL.ink, 3);
-  }
-  // "JUMP TEST. REPEAT." chalkboard
-  ctx.save();
-  ctx.translate(x - 900, y + 150);
-  ctx.rotate(-0.04);
-  inked(ctx, () => rr(ctx, -110, -90, 220, 120, 8), '#2d3a2a', { stroke: '#7a4321', width: 8 });
-  bigText(ctx, 'JUMP', 0, -52, 26, '#e8ffe8', { stroke: null, strokeWidth: 0 });
-  bigText(ctx, 'TEST. REPEAT.', 0, -18, 20, '#e8ffe8', { stroke: null, strokeWidth: 0 });
-  bigText(ctx, 'SCIENCE!', 0, 14, 18, '#9ff7a0', { stroke: null, strokeWidth: 0 });
-  ctx.restore();
+  drawLaunchSiteDetailed(ctx, world, t, launched);
 }
 
 function launchGround(world) {

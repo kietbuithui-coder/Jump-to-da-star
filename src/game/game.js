@@ -11,6 +11,7 @@ import {
   WORLD,
   PX_PER_METER,
   ECONOMY,
+  QUALITY,
   REGIONS,
   regionAt,
 } from '../config/config.js';
@@ -83,6 +84,8 @@ export class Game {
 
   setQuality(q) {
     this.quality = q;
+    // Particle count is a visual budget only; physics and pickups are unchanged.
+    this.particles.budget = QUALITY[q]?.particles ?? QUALITY.balanced.particles;
     this.shakeScale = this.save?.data?.settings?.reduceShake ? 0.4 : 1;
   }
 

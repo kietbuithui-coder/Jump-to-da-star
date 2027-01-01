@@ -56,10 +56,13 @@ export function ellipse(ctx, x, y, rx, ry, rot = 0) {
 
 export function inked(ctx, pathFn, fill, opts = {}) {
   const { stroke = PAL.ink, width = 4, glow = null } = opts;
+  const cinematic = !!ctx.__jtCinematic;
+  const lineColour = cinematic ? '#34404a' : stroke;
+  const lineWidth = cinematic && width > 0 ? width * (width >= 5 ? 0.70 : 0.82) : width;
   ctx.save();
   if (glow) {
     ctx.shadowColor = glow;
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = cinematic ? 12 : 18;
   }
   pathFn();
   if (fill) {
@@ -67,9 +70,19 @@ export function inked(ctx, pathFn, fill, opts = {}) {
     ctx.fill();
   }
   ctx.shadowBlur = 0;
-  if (stroke && width > 0) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = width;
+  if (ctx.__jtCinematic === 'character' && fill && width > 2) {
+    // A narrow warm-to-cool bevel is confined to the character surface.
+    ctx.save();
+    ctx.globalAlpha *= 0.30;
+    ctx.strokeStyle = linear(ctx, -60, -80, 60, 80, [[0, '#fff0c8'], [0.45, '#d7e4df'], [1, '#34455f']]);
+    ctx.lineWidth = Math.max(1, width * 0.28);
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (lineColour && lineWidth > 0) {
+    ctx.strokeStyle = lineColour;
+    ctx.lineWidth = lineWidth;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.stroke();

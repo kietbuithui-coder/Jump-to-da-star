@@ -1,6 +1,5 @@
 /** Composes one full gameplay frame. Pure rendering — no game logic here. */
 import { PAL, hexA, glowDot, ellipse, fillPath, inked, starPath, strokePath, rr, linear } from './art.js';
-import { drawCharacter } from './characters.js';
 import { drawItemArt } from './items.js';
 import { ITEM_DEFS } from '../game/items.js';
 import {
@@ -11,6 +10,7 @@ import {
   drawVignette, drawSpeedLines, drawFlash,
 } from './ui.js';
 import { LAUNCH } from '../config/config.js';
+import { drawWeather, drawAmbientMotes, drawContactShadow, drawBloom, drawLitCharacter } from './cinematic.js';
 
 export function renderScene(ctx, game, cssW, cssH, now, quality = 'balanced', opts = {}) {
   const t = now;
@@ -18,6 +18,8 @@ export function renderScene(ctx, game, cssW, cssH, now, quality = 'balanced', op
   const region = game.region;
   const q = quality === 'high' ? 1 : quality === 'low' ? 0.45 : 0.75;
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = quality === 'low' ? 'low' : 'high';
   ctx.save();
   drawSky(ctx, cssW, cssH, region.id, t, q);
   if (region.id === 'star' || region.id === 'clouds' || region.id === 'illegal') {
@@ -29,22 +31,28 @@ export function renderScene(ctx, game, cssW, cssH, now, quality = 'balanced', op
   // atmospheric depth haze pushes the scenery behind the gameplay plane
   ctx.save();
   const hazeColour = { lab: '110,200,220', wilds: '120,220,200', clouds: '140,150,240', illegal: '90,40,90', star: '40,20,70' }[region.id] || '110,200,220';
-  const hz = ctx.createLinearGradient(0, 0, 0, cssH);
-  hz.addColorStop(0, `rgba(${hazeColour},0.10)`);
-  hz.addColorStop(0.55, `rgba(${hazeColour},0.22)`);
-  hz.addColorStop(1, `rgba(${hazeColour},0.10)`);
+  const hz = ctx.createLinearGradient(0, 0, cssW, cssH);
+  hz.addColorStop(0, `rgba(255,211,155,0.10)`);
+  hz.addColorStop(0.42, `rgba(${hazeColour},0.16)`);
+  hz.addColorStop(1, `rgba(${hazeColour},0.24)`);
   ctx.fillStyle = hz;
   ctx.fillRect(0, 0, cssW, cssH);
   ctx.restore();
 
   // ---- gameplay layer
   ctx.save();
+  ctx.__jtCinematic = q >= 0.65;
   ctx.translate(cssW / 2 - cam.x * cam.zoom + cam.shakeX, cssH / 2 - cam.y * cam.zoom + cam.shakeY);
   ctx.scale(cam.zoom, cam.zoom);
 
   const world = game.world;
   if (world) {
-    if (game.player.x < LAUNCH.startX + 2600) drawLaunchSite(ctx, world, t, game.player.launched);
+    const launchViewLeft = cam.x - cam.vw / 2 - 240;
+    const launchViewRight = cam.x + cam.vw / 2 + 240;
+    const launchInView = LAUNCH.startX + 520 >= launchViewLeft && LAUNCH.startX - 1200 <= launchViewRight;
+    if (game.player.x < LAUNCH.startX + 2600 && launchInView) {
+      drawLaunchSite(ctx, world, t, game.player.launched);
+    }
 
     drawDecor(ctx, cam, world, t, q);
     drawFloor(ctx, cam, world, t, region.id, q);
@@ -101,9 +109,10 @@ export function renderScene(ctx, game, cssW, cssH, now, quality = 'balanced', op
   // ---- particles behind player
   game.particles.draw(ctx, cam);
 
-  // ---- player
-  if (game.player && game.state !== 'dead') drawPlayer(ctx, game, t);
-  else if (game.player && game.state === 'dead') drawFallingPlayer(ctx, game, t);
+  // ---- player and its projected contact shadow
+  drawPlayerShadow(ctx, game, q);
+  if (game.player && game.state !== 'dead') drawPlayer(ctx, game, t, q);
+  else if (game.player && game.state === 'dead') drawFallingPlayer(ctx, game, t, q);
 
   // ---- floating callouts (world space)
   for (const f of game.floaters) {
@@ -112,8 +121,11 @@ export function renderScene(ctx, game, cssW, cssH, now, quality = 'balanced', op
     if (sx < cam.x - cam.vw / 2 - 300 || sx > cam.x + cam.vw / 2 + 300) continue;
   }
   ctx.restore();
+  ctx.__jtCinematic = false;
 
-  // ---- screen space FX
+  // ---- screen space FX (weather stays behind the HUD)
+  drawWeather(ctx, cssW, cssH, region.id, t, q);
+  drawAmbientMotes(ctx, cssW, cssH, region.id, t, q);
   drawSpeedLines(ctx, game, cssW, cssH, t);
   drawFloters(ctx, game, cam, cssW, cssH);
   drawVignette(ctx, cssW, cssH, quality === 'low' ? 0.4 : 0.5);
@@ -133,7 +145,37 @@ export function renderScene(ctx, game, cssW, cssH, now, quality = 'balanced', op
   ctx.restore();
 }
 
-function drawPlayer(ctx, game, t) {
+function drawPlayerShadow(ctx, game, q) {
+  const p = game.player;
+  if (!p || !game.world || q < 0.4) return;
+  if (game.state === 'launch') {
+    drawContactShadow(ctx, p.x, p.y + 72, 48, 10, 0.30);
+    return;
+  }
+  let best = null;
+  let bestDistance = Infinity;
+  for (const chunk of game.world.chunksNear(game.camera.x, 2, 2)) {
+    for (const pad of chunk.pads) {
+      const horizontal = Math.abs(pad.x - p.x);
+      const vertical = pad.y - p.y;
+      if (horizontal > pad.w * 0.72 + 45 || vertical < -20 || vertical > 1050) continue;
+      const distance = vertical + horizontal * 0.35;
+      if (distance < bestDistance) {
+        best = pad;
+        bestDistance = distance;
+      }
+    }
+  }
+  if (best) {
+    const fade = Math.max(0.18, 1 - bestDistance / 1200);
+    drawContactShadow(ctx, p.x, best.y + 3, 42 * fade + 12, 9 * fade + 3, 0.30 * fade);
+  } else {
+    const floorY = game.world.floorAt(p.x);
+    if (floorY - p.y < 1500) drawContactShadow(ctx, p.x, floorY - 4, 58, 12, 0.12);
+  }
+}
+
+function drawPlayer(ctx, game, t, q = 1) {
   const p = game.player;
   const def = game.characterId;
   const blink = Math.sin(t * 1.7) > 0.986 ? 1 : 0;
@@ -145,14 +187,10 @@ function drawPlayer(ctx, game, t) {
   ctx.save();
   ctx.translate(p.x, p.y);
 
-  // ground shadow / glow
-  const g = ctx.createRadialGradient(0, 20, 10, 0, 20, 120);
-  g.addColorStop(0, hexA(PAL.yellow, 0.16 + p.boostPulse * 0.2));
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(0, 20, 120, 0, Math.PI * 2);
-  ctx.fill();
+  // Only active skills emit light; an idle player no longer looks like a lamp.
+  if (skillGlow > 0.04 || p.boostPulse > 0.04) {
+    drawBloom(ctx, 0, 10, 120, skillGlow > 0.04 ? PAL.greenLight : PAL.yellow, 0.075);
+  }
 
   // buff auras
   if (p.buffs.balloon > 0) {
@@ -206,7 +244,7 @@ function drawPlayer(ctx, game, t) {
     }
     ctx.restore();
   }
-  drawCharacter(ctx, def, {
+  drawLitCharacter(ctx, def, {
     t,
     pose: p.animState,
     poseTime: p.animT,
@@ -220,7 +258,7 @@ function drawPlayer(ctx, game, t) {
     mode: p.glitchMode,
     facing: 1,
     scale: 1,
-  });
+  }, q);
 
   // boost ring
   if (p.boostPulse > 0.02) {
@@ -245,13 +283,13 @@ function drawPlayer(ctx, game, t) {
   ctx.restore();
 }
 
-function drawFallingPlayer(ctx, game, t) {
+function drawFallingPlayer(ctx, game, t, q = 1) {
   const p = game.player;
   ctx.save();
   ctx.translate(p.x, p.y);
   const spin = Math.min(2.4, game.deadTimer * 4.5);
   ctx.rotate(spin);
-  drawCharacter(ctx, game.characterId, {
+  drawLitCharacter(ctx, game.characterId, {
     t,
     expr: 'dead',
     look: 0,
@@ -262,6 +300,6 @@ function drawFallingPlayer(ctx, game, t) {
     mode: p.glitchMode,
     facing: -1,
     scale: 1,
-  });
+  }, q);
   ctx.restore();
 }

@@ -411,16 +411,18 @@ export function drawItemArt(ctx, id, t = 0, opts = {}) {
       glowDot(ctx, 0, 0, 56, '#ff9f1c', 0.5);
       ctx.save();
       ctx.rotate(-0.22);
-      inked(ctx, () => {
+      const ring = () => {
         ctx.beginPath();
         ctx.ellipse(0, 0, 42, 30, 0, 0, Math.PI * 2);
-      }, linear(ctx, -40, -30, 40, 30, [[0, '#ffe86b'], [1, '#ff7a1a']]), { stroke: '#5b2a06', width: 5 });
+        ctx.ellipse(0, 0, 30, 19, 0, 0, Math.PI * 2);
+      };
       ctx.save();
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 30, 19, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ring();
+      ctx.fillStyle = linear(ctx, -40, -30, 40, 30, [[0, '#ffe86b'], [1, '#ff7a1a']]);
+      ctx.fill('evenodd');
       ctx.restore();
+      strokePath(ctx, () => { ctx.beginPath(); ctx.ellipse(0, 0, 42, 30, 0, 0, Math.PI * 2); }, '#5b2a06', 5);
+      strokePath(ctx, () => { ctx.beginPath(); ctx.ellipse(0, 0, 30, 19, 0, 0, Math.PI * 2); }, '#5b2a06', 3);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2 + t;
         fillPath(ctx, () => ellipse(ctx, Math.cos(a) * 36, Math.sin(a) * 25, 4, 4), '#fff9c4');
@@ -471,18 +473,28 @@ export function drawItemArt(ctx, id, t = 0, opts = {}) {
       break;
     }
     case 'hotair': {
-      for (let i = 0; i < 6; i++) {
-        const ph = (t * 0.6 + i / 6) % 1;
-        ctx.save();
-        ctx.globalAlpha = 0.28 * (1 - ph);
-        fillPath(ctx, () => {
-          ctx.beginPath();
-          ctx.moveTo(-70, 320 - ph * 640);
-          ctx.quadraticCurveTo(0, 280 - ph * 640, 70, 320 - ph * 640);
-          ctx.quadraticCurveTo(20, 380 - ph * 640, -70, 320 - ph * 640);
-        }, '#ffb020');
-        ctx.restore();
+      // A readable vent plus a bounded plume.  The gameplay zone is drawn
+      // separately by drawZones; this icon must also read in the item sheet.
+      ctx.save();
+      for (let i = 0; i < 5; i++) {
+        const ph = (t * 0.32 + i / 5) % 1;
+        const y = 24 - ph * 142;
+        const x = Math.sin(t * 1.1 + i * 1.7) * (5 + ph * 8);
+        const rx = 20 + ph * 18;
+        const ry = 10 + ph * 8;
+        const g = ctx.createRadialGradient(x - rx * 0.25, y - ry * 0.3, 1, x, y, rx);
+        g.addColorStop(0, `rgba(255,241,170,${0.52 * (1 - ph * 0.65)})`);
+        g.addColorStop(0.48, `rgba(255,166,65,${0.30 * (1 - ph * 0.65)})`);
+        g.addColorStop(1, 'rgba(255,120,45,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
       }
+      // Warm core and a small metal vent make the source of the plume clear.
+      fillPath(ctx, () => ellipse(ctx, 0, 28, 25, 9), 'rgba(255,174,65,0.48)');
+      inked(ctx, () => rr(ctx, -35, 25, 70, 18, 6), linear(ctx, -35, 25, 35, 43, [[0, '#d5e2e8'], [0.5, '#8292a8'], [1, '#46536b']]), { stroke: '#29364d', width: 3 });
+      for (const x of [-18, 0, 18]) strokePath(ctx, () => { ctx.beginPath(); ctx.moveTo(x, 29); ctx.lineTo(x, 39); }, '#35445b', 2);
+      strokePath(ctx, () => { ctx.beginPath(); ctx.moveTo(-27, 27); ctx.lineTo(25, 27); }, 'rgba(255,244,190,0.72)', 1.5);
+      ctx.restore();
       break;
     }
     case 'hazard': {
@@ -506,6 +518,63 @@ export function drawItemArt(ctx, id, t = 0, opts = {}) {
     }
     default:
       break;
+  }
+  drawItemMaterialDetails(ctx, id, t);
+  ctx.restore();
+}
+
+function drawItemMaterialDetails(ctx, id, t) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (id === 'mushroom') {
+    // Gills, cap thickness and stem fibres make the bounce pad feel physical.
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-27, 2); ctx.quadraticCurveTo(0, 14, 27, 2);
+    }, 'rgba(85,25,60,0.38)', 2);
+    for (let i = -4; i <= 4; i++) {
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.moveTo(i * 6, -4); ctx.lineTo(i * 4, 5);
+      }, 'rgba(100,45,65,0.32)', 1.2);
+    }
+    for (const [x, y] of [[-16, -16], [6, -22], [18, -12], [-2, -8]]) {
+      fillPath(ctx, () => ellipse(ctx, x + 1, y + 2, 4, 2), 'rgba(90,30,65,0.18)');
+    }
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-7, 0); ctx.quadraticCurveTo(-9, 10, -6, 18);
+      ctx.moveTo(7, 0); ctx.quadraticCurveTo(9, 10, 6, 18);
+    }, 'rgba(140,105,80,0.28)', 1.1);
+    fillPath(ctx, () => ellipse(ctx, -11, -25, 8, 2.5, -0.45), 'rgba(255,240,245,0.48)');
+  } else if (id === 'ice' || id === 'ufo' || id === 'orb') {
+    // Fresnel-like diagonal reflections, with a darker lower rim.
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.arc(0, 0, id === 'orb' ? 12 : 30, -2.4, -1.25);
+    }, 'rgba(255,255,255,0.62)', id === 'orb' ? 2 : 3);
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.arc(0, 0, id === 'orb' ? 13 : 32, 0.25, 1.25);
+    }, 'rgba(20,65,100,0.28)', 2);
+  } else if (id === 'coin' || id === 'super' || id === 'boostStar') {
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.arc(0, 0, id === 'coin' ? 10 : 17, -2.5, -1.1);
+    }, 'rgba(255,255,225,0.72)', 1.8);
+    fillPath(ctx, () => ellipse(ctx, -4, -6, 2.2, 1.4, -0.4), 'rgba(255,255,255,0.75)');
+  } else if (id === 'rocket' || id === 'battery' || id === 'spring' || id === 'bomb') {
+    // Fine machining marks and edge wear, never a uniform black metal fill.
+    for (let i = 0; i < 4; i++) {
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.moveTo(-10 + i * 5, -12); ctx.lineTo(-4 + i * 5, -10);
+      }, 'rgba(255,255,255,0.28)', 0.9);
+    }
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-12, 12); ctx.lineTo(12, 12);
+    }, 'rgba(15,25,45,0.35)', 1.4);
+  } else if (id === 'safetyNet') {
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-220, 1); ctx.lineTo(220, 1);
+    }, 'rgba(255,225,170,0.48)', 2);
+  } else if (id === 'coffee') {
+    strokePath(ctx, () => ellipse(ctx, 0, -9, 12, 3), 'rgba(255,235,190,0.55)', 1.4);
+    fillPath(ctx, () => ellipse(ctx, -5, -10, 4, 1.2, -0.2), 'rgba(255,245,215,0.42)');
   }
   ctx.restore();
 }

@@ -678,10 +678,127 @@ function drawError(ctx, s) {
     ctx.globalAlpha = Math.min(0.6, glitch);
     for (let i = 0; i < 4; i++) {
       ctx.fillStyle = accent;
-      ctx.fillRect(-46 + Math.random() * 80, -40 + Math.random() * 80, 10 + Math.random() * 20, 3);
+      const n = Math.sin(t * 91 + i * 12.3) * 0.5 + 0.5;
+      const n2 = Math.sin(t * 73 + i * 7.1) * 0.5 + 0.5;
+      const n3 = Math.sin(t * 83 + i * 4.7) * 0.5 + 0.5;
+      ctx.fillRect(-46 + n * 80, -40 + n2 * 80, 10 + n3 * 20, 3);
     }
     ctx.restore();
   }
+}
+
+/**
+ * Small material cues are intentionally drawn in the character's existing
+ * local coordinates.  They add skin, cloth, metal and glass detail without
+ * changing any silhouette, pose or gameplay state.
+ */
+function drawCharacterMaterialDetails(ctx, id, s) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (id === 'frog') {
+    // Skin mottling is sparse and soft, not a noise overlay over the eyes.
+    for (const [x, y, rx, ry, a] of [
+      [-20, -49, 4, 2, 0.13], [13, -57, 3, 2, 0.12], [-25, -36, 3, 2, 0.10],
+      [-19, 1, 4, 2, 0.12], [18, 7, 3, 2, 0.10], [-5, 25, 3, 1.5, 0.10],
+    ]) fillPath(ctx, () => ellipse(ctx, x, y, rx, ry), `rgba(32,85,28,${a})`);
+    for (const [x, y, r] of [[-21, -53, 2.2], [7, -60, 1.8], [-23, 4, 2.4], [20, 1, 1.7]]) {
+      fillPath(ctx, () => ellipse(ctx, x, y, r, r * 0.55, -0.4), 'rgba(225,255,166,0.16)');
+    }
+    // Coat folds, stitched hem and a worn pocket.
+    strokePath(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(-37, -4); ctx.quadraticCurveTo(-31, 8, -34, 27);
+      ctx.moveTo(27, -2); ctx.quadraticCurveTo(22, 12, 25, 28);
+      ctx.moveTo(-29, 35); ctx.quadraticCurveTo(-20, 39, -13, 35);
+    }, 'rgba(105,110,105,0.30)', 1.5);
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(20, 12); ctx.lineTo(30, 12); ctx.moveTo(20, 16); ctx.lineTo(30, 16);
+    }, 'rgba(255,255,245,0.65)', 1.1);
+    // Backpack strap, buckle and scratched metal.
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-48, -28); ctx.lineTo(-31, 13); ctx.moveTo(-45, -25); ctx.lineTo(-29, 11);
+    }, 'rgba(35,25,20,0.65)', 2.2);
+    inked(ctx, () => rr(ctx, -46, -7, 10, 8, 2), '#b9c6dd', { stroke: '#3a2a1a', width: 1.4 });
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-54, -23); ctx.lineTo(-39, -20); ctx.moveTo(-53, -17); ctx.lineTo(-42, -15);
+    }, 'rgba(255,235,190,0.35)', 1);
+    // Flip-flop soles and their soft contact highlight.
+    const legLen = s.skill > 0.05 ? 46 : s.pose === 'land' ? 17 : s.pose === 'jump' || s.pose === 'boost' ? 46 : 30;
+    for (const x of [-12, 22]) {
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.moveTo(x - 11, 27 + legLen); ctx.quadraticCurveTo(x, 31 + legLen, x + 11, 27 + legLen);
+      }, 'rgba(210,255,245,0.45)', 1.2);
+    }
+    // Two tiny catchlights make the eyes read as glass rather than flat dots.
+    fillPath(ctx, () => ellipse(ctx, -14, -74, 2.2, 1.5, -0.4), 'rgba(255,255,255,0.9)');
+    fillPath(ctx, () => ellipse(ctx, 22, -74, 2.2, 1.5, -0.4), 'rgba(255,255,255,0.9)');
+    fillPath(ctx, () => ellipse(ctx, -10, -67, 1.1, 0.8), 'rgba(126,232,255,0.65)');
+    fillPath(ctx, () => ellipse(ctx, 26, -67, 1.1, 0.8), 'rgba(126,232,255,0.65)');
+  } else if (id === 'chicken') {
+    // Feather layers and brushed engine metal.
+    for (let i = 0; i < 7; i++) {
+      const x = -20 + i * 7, y = 4 + (i % 3) * 7;
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.arc(x, y, 10 + (i % 2) * 3, 0.2, 1.25);
+      }, 'rgba(145,125,95,0.22)', 1.2);
+    }
+    for (const side of [-1, 1]) {
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.moveTo(side * 34 - 8, -10); ctx.lineTo(side * 34 + 7, -10);
+        ctx.moveTo(side * 34 - 7, -5); ctx.lineTo(side * 34 + 5, -5);
+      }, 'rgba(255,255,255,0.38)', 1);
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.moveTo(side * 14, 55); ctx.lineTo(side * 23, 58); ctx.lineTo(side * 14, 61);
+      }, 'rgba(120,65,15,0.55)', 1.2);
+    }
+    fillPath(ctx, () => ellipse(ctx, 39, -35, 5, 2, -0.2), 'rgba(255,255,220,0.55)');
+    fillPath(ctx, () => ellipse(ctx, 17, -38, 2, 1.4), 'rgba(255,255,255,0.85)');
+  } else if (id === 'cheesus') {
+    // Cheese has a soft glossy top and recessed, darker pore rims.
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-29, -31); ctx.quadraticCurveTo(-5, -43, 24, -25);
+    }, 'rgba(255,255,210,0.55)', 2.2);
+    for (const [x, y, r] of [[-22, -18, 7], [-6, 6, 9], [-24, 18, 5], [2, -14, 5], [12, 20, 6]]) {
+      strokePath(ctx, () => ellipse(ctx, x - 1, y - 1, r * 0.75, r * 0.65), 'rgba(255,239,150,0.35)', 1.2);
+    }
+    fillPath(ctx, () => ellipse(ctx, -18, -29, 8, 2.5, -0.35), 'rgba(255,255,230,0.35)');
+  } else if (id === 'pig') {
+    // Suit folds, stitched seams and a Fresnel-like helmet reflection.
+    strokePath(ctx, () => {
+      ctx.beginPath();
+      ctx.moveTo(-28, 0); ctx.quadraticCurveTo(-19, 14, -25, 30);
+      ctx.moveTo(28, 1); ctx.quadraticCurveTo(20, 16, 26, 29);
+      ctx.moveTo(-18, 35); ctx.quadraticCurveTo(0, 42, 18, 35);
+    }, 'rgba(120,145,170,0.28)', 1.4);
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.arc(10, -34, 33, -2.35, -1.55);
+    }, 'rgba(255,255,255,0.72)', 3.2);
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.arc(10, -34, 36, 0.25, 1.1);
+    }, 'rgba(126,232,255,0.38)', 2);
+    fillPath(ctx, () => ellipse(ctx, 24, 13, 3, 2), 'rgba(255,255,210,0.65)');
+    for (const side of [-1, 1]) fillPath(ctx, () => ellipse(ctx, side * 21 - 2, 51, 5, 1.5), 'rgba(255,255,220,0.45)');
+  } else if (id === 'error404') {
+    // Brushed toaster metal, toast crust, scanlines and knob highlights.
+    for (let i = 0; i < 5; i++) {
+      strokePath(ctx, () => {
+        ctx.beginPath(); ctx.moveTo(-32, -25 + i * 12); ctx.lineTo(32, -25 + i * 12);
+      }, 'rgba(255,255,255,0.10)', 0.8);
+    }
+    strokePath(ctx, () => {
+      ctx.beginPath(); ctx.moveTo(-9, -40); ctx.lineTo(9, -40); ctx.moveTo(-8, -36); ctx.lineTo(8, -36);
+    }, 'rgba(90,45,15,0.45)', 1.2);
+    ctx.save();
+    ctx.globalAlpha = 0.13;
+    for (let y = -4; y < 22; y += 4) {
+      ctx.fillStyle = '#bff7ff'; ctx.fillRect(-23, y, 46, 0.8);
+    }
+    ctx.restore();
+    for (const x of [-28, -6]) fillPath(ctx, () => ellipse(ctx, x - 1.5, 28, 2, 1.2), 'rgba(255,255,255,0.55)');
+    fillPath(ctx, () => ellipse(ctx, 27, -84, 2.5, 1.5, -0.4), 'rgba(255,255,255,0.75)');
+  }
+  ctx.restore();
 }
 
 const DRAWERS = {
@@ -728,6 +845,7 @@ export function drawCharacter(ctx, id, s = {}) {
     ctx.rotate(Math.sin(st.poseTime * 2.8) * 0.017);
   }
   draw(ctx, st);
+  drawCharacterMaterialDetails(ctx, id, st);
   ctx.restore();
 }
 
